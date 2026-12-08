@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#111715" />
+    <title>Торпедо · Выбор места на стадионе</title>
+  </head>
+  <body>
+    <header>
+      <div class="wordmark">
+        <b aria-hidden="true">Т</b> TORPEDO<span>3D</span>
+      </div>
+      <div class="header-end">
+        <button id="history">
+          <i data-icon="ticket"></i><span>Мои брони</span
+          ><em id="orderCount">0</em></button
+        ><button id="info" class="round" aria-label="О стадионе">
+          <i data-icon="info"></i>
+        </button>
+      </div>
+    </header>
+    <main>
+      <section class="stage" aria-label="Обзор стадиона">
+        <div class="heading">
+          <div class="overline"><i></i> БОЛЬШАЯ СПОРТИВНАЯ АРЕНА</div>
+          <h1>Стадион «Торпедо»</h1>
+          <p><i data-icon="pin"></i> Владимир, ул. Дворянская, 16-а</p>
+        </div>
+        <div id="scene">
+          <div id="loading" role="status">Загрузка 3D-модели…</div>
+        </div>
+        <div class="light">
+          <button id="day" aria-pressed="true">
+            <i data-icon="sun"></i> День</button
+          ><button id="night" aria-pressed="false">
+            <i data-icon="moon"></i> Вечер
+          </button>
+        </div>
+        <div class="match-chip" aria-label="Демонстрационный матч">
+          <span class="match-score"
+            ><i class="kit-home"></i><b id="score">0 : 0</b
+            ><i class="kit-away"></i
+          ></span>
+          <time id="matchTime">00:00</time>
+          <button
+            type="button"
+            id="matchPause"
+            aria-label="Приостановить матч"
+            title="Приостановить матч"
+          >
+            Ⅱ
+          </button>
+        </div>
+        <div class="crowd-tools" aria-label="Зрители на трибунах">
+          <button type="button" id="crowdToggle" aria-pressed="true">
+            Скрыть зрителей
+          </button>
+          <button
+            type="button"
+            id="soldOut"
+            aria-pressed="false"
+            title="Показать всех зрителей без изменения броней"
+          >
+            Солдаут
+          </button>
+          <output id="crowdCount" class="sr-only" aria-live="polite"
+            >0 зрителей</output
+          >
+        </div>
+        <div class="stage-foot">
+          <div class="view-tabs">
+            <button id="overview" aria-pressed="true">
+              <i data-icon="orbit"></i> Общий вид</button
+            ><button id="bird" aria-pressed="false">
+              <i data-icon="layers"></i> Сверху
+            </button>
+          </div>
+          <div class="zoom">
+            <button id="plus" aria-label="Приблизить">+</button
+            ><button id="minus" aria-label="Отдалить">−</button>
+          </div>
+        </div>
+        <div id="sceneCaption">Вращайте модель и выбирайте кресла</div>
+      </section>
+      <aside>
+        <div class="side-title">
+          <span class="overline">БИЛЕТНЫЙ СЕРВИС</span>
+          <h2>Выбор места</h2>
+        </div>
+        <form id="find">
+          <label for="search">Поиск места</label>
+          <div class="search">
+            <i data-icon="search"></i
+            ><input
+              id="search"
+              placeholder="Например, 01-03-12"
+              autocomplete="off"
+            /><button aria-label="Найти место">
+              <i data-icon="enter"></i>
+            </button>
+          </div>
+        </form>
+        <div class="pair">
+          <label
+            >Трибуна<select id="stand">
+              <option value="">Все трибуны</option>
+            </select></label
+          ><label>Сектор<select id="sector"></select></label>
+        </div>
+        <div id="rowPicker" hidden>
+          <label>Ряд<select id="row"></select></label>
+          <div id="chairs" aria-label="Кресла выбранного ряда"></div>
+          <div class="legend">
+            <span>Свободно</span><span>Занято</span><span>Выбрано</span
+            ><span>Недоступно</span>
+          </div>
+        </div>
+        <p class="availability" id="available"></p>
+        <div id="details"></div>
+        <button class="wide" id="view" hidden>
+          <i data-icon="eye"></i> Вид с места
+        </button>
+        <button class="wide" id="compareCrowds" hidden>
+          Сравнить заполнение
+        </button>
+        <div id="cart"></div>
+        <div id="message" role="status" aria-live="polite"></div>
+        <footer>
+          <i data-icon="info"></i
+          ><span
+            >Демонстрационное бронирование. Расположение кресел
+            приблизительное.</span
+          >
+        </footer>
+      </aside>
+    </main>
+    <dialog id="dialog">
+      <div class="dialog-head">
+        <h2 id="modalTitle"></h2>
+        <button id="close" class="round" aria-label="Закрыть">×</button>
+      </div>
+      <div id="modalBody"></div>
+    </dialog>
+    <script type="module" src="/src/ui/main.ts"></script>
+  </body>
+</html>
