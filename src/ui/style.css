@@ -495,8 +495,7 @@ dialog::backdrop {
   justify-content: space-between;
   margin-bottom: 15px;
 }
-.compare-grid,
-.photos {
+.compare-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(225px, 100%), 1fr));
   gap: 12px;
@@ -507,8 +506,7 @@ dialog::backdrop {
   border-radius: 8px;
   padding: 12px;
 }
-.compare-grid canvas,
-.photos img {
+.compare-grid canvas {
   width: 100%;
   display: block;
   aspect-ratio: 1.8;
@@ -523,12 +521,6 @@ dialog::backdrop {
   line-height: 1.55;
   color: #bfcec0;
   margin: 10px 0;
-}
-.info a {
-  color: var(--lime);
-}
-.photos {
-  margin-top: 12px;
 }
 .order + .order {
   margin-top: 10px;

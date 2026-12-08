@@ -337,18 +337,12 @@ el("close").onclick = () => dialog.close();
 dialog.addEventListener("click", (e) => {
   if (e.target === dialog) dialog.close();
 });
-const assetBase = import.meta.env.BASE_URL;
 el("info").onclick = () =>
   modal(
     "О стадионе",
     `<div class="info">
-      <p>Большая спортивная арена комплекса «Торпедо» во Владимире. По данным клуба, натуральное поле имеет размер 105 × 68 м, вместимость стадиона — 18 500 зрителей.</p>
-      <div class="photos">
-        <img loading="lazy" src="${assetBase}references/aerial-1.png" alt="Стадион с воздуха вдоль оси поля">
-        <img loading="lazy" src="${assetBase}references/aerial-2.png" alt="Косой вид на трибуны и соседние поля">
-      </div>
-      <p>Модель воссоздана по аэрофотографиям и фоторепортажам. В ней ${number.format(seats.length)} кресел с условной нумерацией. Высоты, ракурсы и цены демонстрационные.</p>
-      <a href="https://fc-tv.ru/stadium" target="_blank" rel="noopener">Страница стадиона на сайте ФК</a>
+      <p>Стадион «Торпедо», Владимир. Поле 105 × 68 м.</p>
+      <p>${number.format(seats.length)} модельных кресел. Рассадка приблизительная, бронирование демонстрационное.</p>
     </div>`,
   );
 el("compareCrowds").onclick = () => {
