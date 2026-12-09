@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "build:desktop": "tsc --noEmit && vite build --base=./",
+    "desktop": "pnpm build:desktop && electron .",
+    "dist:win": "pnpm build:desktop && electron-builder --win portable --x64 --publish never"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -17,7 +20,38 @@
   },
   "devDependencies": {
     "@types/three": "^0.181.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.9.2",
     "vite": "^7.1.7"
+  },
+  "description": "Интерактивная 3D-модель стадиона Торпедо во Владимире",
+  "author": "glebas2310",
+  "main": "desktop/main.cjs",
+  "build": {
+    "appId": "ru.torpedo3d.viewer",
+    "productName": "TORPEDO 3D",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "desktop/main.cjs",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "TORPEDO-3D-Windows-x64.exe"
+    },
+    "portable": {
+      "requestExecutionLevel": "user"
+    }
   }
 }
