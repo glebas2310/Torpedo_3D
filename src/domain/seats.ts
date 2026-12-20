@@ -59,8 +59,9 @@ for (const section of sections) {
       Math.floor(Math.hypot(b.x - a.x, b.z - a.z) / 0.51),
     );
     for (let n = 1; n <= count; n++) {
-      const p = pathPoint(start + ((end - start) * (n - 0.5)) / count, r);
-      const y = rowFloor(row) + 0.43,
+      const t = start + ((end - start) * (n - 0.5)) / count;
+      const p = pathPoint(t, r);
+      const y = rowFloor(row, t) + 0.43,
         eyeY = y + SEATED_EYE_HEIGHT;
       const horizontal = Math.hypot(p.x, p.z),
         distance = Math.hypot(horizontal, eyeY);

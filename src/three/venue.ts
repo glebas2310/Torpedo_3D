@@ -1,9 +1,10 @@
+import { architecture } from "./architecture";
+import { buildScoreboard } from "./scoreboard";
 import * as T from "three";
 import {
   BASE_RADIUS,
   ROWS,
   SECTORS,
-  STRAIGHT,
   TRACK_RADIUS,
   pathPoint,
   rowFloor,
@@ -12,14 +13,15 @@ import {
 import { VenueGeometry } from "./venueGeometry";
 import type { Point } from "./venueGeometry";
 
-const segments = SECTORS * 8;
+const segments = SECTORS * 12;
 const halfPitch = 52.5;
 const laneWidth = 1.22;
 const topRadius = rowRadius(ROWS) + 0.425;
 const fascia = "#d7d9cb";
-const steel = "#c5caca";
+const steel = "#697575";
 
-function rim(t: number, radius: number, y: number): Point {
+function rim(t: number, radius: number, y: number, row?: number): Point {
+  if (row) y += rowFloor(row, t) - rowFloor(row);
   const { x, z } = pathPoint(t, radius);
   return [x, y, z];
 }
@@ -31,15 +33,17 @@ function band(
   low: number,
   high: number,
   color: string,
+  row?: number,
+  lowRow = row,
 ) {
   for (let i = 0; i < segments; i++) {
     const a = i / segments,
       b = (i + 1) / segments;
     model.quad(
-      rim(a, inner, low),
-      rim(b, inner, low),
-      rim(b, outer, high),
-      rim(a, outer, high),
+      rim(a, inner, low, lowRow),
+      rim(b, inner, low, lowRow),
+      rim(b, outer, high, row),
+      rim(a, outer, high, row),
       color,
     );
   }
@@ -56,15 +60,15 @@ function noise(seed: number) {
 /** Mowing stripes and chalk are baked once so every marking stays coplanar and mipmapped. */
 function turfTexture() {
   const canvas = document.createElement("canvas");
-  canvas.width = 1536;
-  canvas.height = 1024;
+  canvas.width = 3072;
+  canvas.height = 2048;
   const ctx = canvas.getContext("2d")!;
   const fieldLength = halfPitch * 2,
     fieldWidth = 68;
   ctx.scale(canvas.width / fieldLength, canvas.height / fieldWidth);
   ctx.translate(halfPitch, 34);
   for (let i = 0; i < 16; i++) {
-    ctx.fillStyle = i % 2 ? "#5c803d" : "#527438";
+    ctx.fillStyle = i % 2 ? "#52833b" : "#487733";
     ctx.fillRect(
       -halfPitch + (i * fieldLength) / 16,
       -34,
@@ -83,7 +87,7 @@ function turfTexture() {
     ctx.fillStyle = patch;
     ctx.fillRect(x - radius, z - radius, 2 * radius, 2 * radius);
   }
-  for (let i = 0; i < 26000; i++) {
+  for (let i = 0; i < 98000; i++) {
     ctx.fillStyle = i % 3 ? "rgba(33,58,25,.15)" : "rgba(224,225,135,.20)";
     ctx.fillRect(
       (random() - 0.5) * fieldLength,
@@ -126,11 +130,31 @@ function turfTexture() {
   }
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 4;
+  map.anisotropy = 8;
   return map;
 }
 
-function goal(model: VenueGeometry, sign: number) {
+function netMaterial() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 64;
+  const ctx = canvas.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, 64, 3);
+  ctx.fillRect(0, 0, 3, 64);
+  const map = new T.CanvasTexture(canvas);
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 4;
+  return new T.MeshBasicMaterial({
+    map,
+    color: "#f7f5e9",
+    transparent: true,
+    opacity: 0.76,
+    depthWrite: false,
+    side: T.DoubleSide,
+    forceSinglePass: true,
+  });
+}
+function goal(model: VenueGeometry, sign: number, net: T.Material) {
   const front = sign * halfPitch,
     back = sign * (halfPitch + 2.15),
     crown = 2.44;
@@ -138,8 +162,7 @@ function goal(model: VenueGeometry, sign: number) {
     model.beam([front, 0, z], [front, crown, z], 0.12, "#f5f3e5", 0.12, true);
     model.beam([front, crown, z], [back, 1.66, z], 0.055, "#e7e7d9");
     model.beam([back, 1.66, z], [back, 0, z], 0.055, "#e7e7d9");
-    for (let h = 0; h <= 1; h += 1 / 9)
-      model.wire([front, h * crown, z], [back, h * 1.66, z], "#b6bcae");
+    model.beam([front, 0.034, z], [back, 0.034, z], 0.058, "#dddcd0");
   }
   model.beam(
     [front, crown, -3.66],
@@ -149,42 +172,117 @@ function goal(model: VenueGeometry, sign: number) {
     0.12,
     true,
   );
-  for (let i = 0; i <= 52; i++) {
-    const z = -3.66 + (7.32 * i) / 52;
-    model.wire([front, crown, z], [back, 1.66, z], "#bbc3b3");
-    model.wire([back, 1.66, z], [back, 0, z], "#bbc3b3");
+  model.beam([back, 0.034, -3.66], [back, 0.034, 3.66], 0.05, "#dddcd0");
+  const positions: number[] = [],
+    uv: number[] = [],
+    indices: number[] = [];
+  function sheet(
+    a: Point,
+    b: Point,
+    c: Point,
+    d: Point,
+    columns: number,
+    rows: number,
+  ) {
+    const i = positions.length / 3;
+    positions.push(...a, ...b, ...c, ...d);
+    uv.push(0, 0, columns, 0, columns, rows, 0, rows);
+    indices.push(i, i + 1, i + 2, i, i + 2, i + 3);
   }
-  for (let i = 0; i <= 13; i++) {
-    const t = i / 13;
-    const x = front + (back - front) * t,
-      h = crown - 0.78 * t;
-    model.wire([x, h, -3.66], [x, h, 3.66], "#bbc3b3");
-    model.wire([back, 1.66 * t, -3.66], [back, 1.66 * t, 3.66], "#bbc3b3");
-    for (const z of [-3.66, 3.66]) model.wire([x, 0, z], [x, h, z], "#bbc3b3");
-  }
+  sheet(
+    [front, crown, -3.66],
+    [front, crown, 3.66],
+    [back, 1.66, 3.66],
+    [back, 1.66, -3.66],
+    52,
+    16,
+  );
+  sheet(
+    [back, 0, -3.66],
+    [back, 0, 3.66],
+    [back, 1.66, 3.66],
+    [back, 1.66, -3.66],
+    52,
+    12,
+  );
+  for (const z of [-3.66, 3.66])
+    sheet(
+      [front, 0, z],
+      [back, 0, z],
+      [back, 1.66, z],
+      [front, crown, z],
+      16,
+      15,
+    );
+  const g = new T.BufferGeometry();
+  g.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  g.setAttribute("uv", new T.Float32BufferAttribute(uv, 2));
+  g.setIndex(indices);
+  model.group.add(new T.Mesh(g, net));
 }
 
 function infield(model: VenueGeometry) {
+  const net = netMaterial();
   // The blue-green surfaces of the two end infields are conspicuous in both aerial photographs.
-  band(model, 0.01, TRACK_RADIUS, -0.085, -0.085, "#619590");
+  band(model, 0.01, TRACK_RADIUS, -0.085, -0.085, "#419c92");
   model.box([0, -0.06, 0], [109, 0.065, 70.2], "#577f48");
   for (const sign of [-1, 1]) {
-    model.box([sign * 65, -0.021, -3.3], [18, 0.05, 2.4], "#825c48");
-    model.box([sign * 63, -0.017, 9], [2.2, 0.05, 23], "#875f4d");
-    model.box([sign * 62.5, 0.025, 21.8], [7, 0.08, 2.9], "#c8b593");
-    model.quad(
-      [sign * 57, 0.01, 13],
-      [sign * 56, 0.01, 29],
-      [sign * 68, 0.01, 20],
-      [sign * 66, 0.01, 13],
-      "#76905a",
-    );
-    goal(model, sign);
+    // Parallel runways, take-off boards, sand and throwing circle in the end sectors.
+    for (const offset of [0, 6.6]) {
+      const x = sign * (57.3 + offset),
+        w = offset === 0 ? 54 : 49;
+      model.box([x, -0.052, 0], [1.47, 0.041, w], "#844e41");
+      for (const side of [-1, 1])
+        model.box([x + side * 0.71, -0.026, 0], [0.038, 0.012, w], "#d4cbb7");
+      model.box(
+        [x, -0.024, sign * (w / 2 - 7.1)],
+        [1.44, 0.02, 0.22],
+        "#f2ede2",
+      );
+      model.box(
+        [x, -0.018, sign * (w / 2 - 2.65)],
+        [2.99, 0.056, 5.45],
+        "#d0b791",
+      );
+    }
+    const x = sign * 68.8,
+      z = -sign * 13;
+    model.box([x, -0.039, z], [3.95, 0.05, 4.25], "#c9c2ac");
+    for (let j = 0; j < 32; j++) {
+      const point = (k: number): Point => [
+        x + 1.2 * Math.cos((k * Math.PI) / 16),
+        -0.005,
+        z + 1.2 * Math.sin((k * Math.PI) / 16),
+      ];
+      model.beam(point(j), point(j + 1), 0.063, "#ece9df");
+    }
+    if (sign === 1)
+      model.quad(
+        [54.7, -0.023, -2],
+        [54.7, -0.023, -24],
+        [67.4, -0.023, -14.5],
+        [67.4, -0.023, -11],
+        "#5c8044",
+      );
+    goal(model, sign, net);
   }
   const pitchMaterial = new T.MeshStandardMaterial({
     map: turfTexture(),
     roughness: 0.99,
   });
+  pitchMaterial.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      "#include <map_fragment>",
+      `#include <map_fragment>
+    vec2 point=vMapUv*vec2(105.,68.);
+    vec2 cell=floor(point*vec2(105.,62.));
+    vec3 p=fract(vec3(cell.xyx)*.1031);
+    p+=dot(p,p.yzx+33.33);
+    float grain=fract((p.x+p.y)*p.z);
+    diffuseColor.rgb*=1.+(grain-.5)*.43*(1.-smoothstep(.008,.064,length(fwidth(point))));
+    `,
+    );
+  };
   const surface = new T.Mesh(new T.PlaneGeometry(105, 68), pitchMaterial);
   surface.rotation.x = -Math.PI / 2;
   surface.position.y = 0.012;
@@ -234,15 +332,25 @@ function bowl(model: VenueGeometry) {
       y = rowFloor(row);
     const inside = r - 0.425,
       outside = r + 0.425;
-    band(model, inside, outside, y, y, row % 3 === 0 ? "#b1aea1" : "#a5a296");
-    band(model, inside, inside + 0.08, y + 0.004, y + 0.004, "#c0bcae");
+    band(
+      model,
+      inside,
+      outside,
+      y,
+      y,
+      row % 3 === 0 ? "#90887e" : "#78746c",
+      row,
+    );
+    band(model, inside, inside + 0.08, y + 0.004, y + 0.004, "#aaa79d", row);
     band(
       model,
       inside,
       inside,
       row === 1 ? -0.12 : rowFloor(row - 1),
       y,
-      "#8c8b80",
+      row === 1 ? "#42604e" : "#524b46",
+      row,
+      row - 1,
     );
   }
   band(
@@ -251,7 +359,8 @@ function bowl(model: VenueGeometry) {
     rowRadius(10) - 0.425,
     rowFloor(9),
     rowFloor(9),
-    "#c1bbae",
+    "#b0aa9f",
+    9,
   );
   band(model, topRadius, topRadius + 1.6, rimHeight, rimHeight, "#c3bfb3");
   band(
@@ -283,6 +392,20 @@ function bowl(model: VenueGeometry) {
   for (let i = 0; i < bays; i++) {
     const t = i / bays;
     const outer = pathPoint(t, topRadius + 1.12);
+    model.beam(
+      rim(t, topRadius - 3.3, rimHeight - 2.6),
+      rim(t, topRadius + 1.97, rimHeight - 0.04),
+      0.56,
+      "#c4bcac",
+      0.75,
+    );
+    for (const d of [0, 1.15, 2.3])
+      model.beam(
+        rim(t, topRadius - d, rimHeight - 1.1 - 0.5 * d),
+        rim((i + 1) / bays, topRadius - d, rimHeight - 1.1 - 0.5 * d),
+        0.26,
+        "#aca398",
+      );
     const yaw = Math.atan2(outer.nx, outer.nz);
     model.box(
       [outer.x, rimHeight / 2 - 0.25, outer.z],
@@ -312,7 +435,7 @@ function bowl(model: VenueGeometry) {
       "#a5aaa3",
       0.7,
     );
-    if (i % 3 === 0) {
+    if (i % 6 === 0) {
       const inner = topRadius - 2.77;
       model.beam(rim(t, inner, 2.64), rim(next, inner, 2.64), 0.11, "#767f78");
       for (let upright = 1; upright < 13; upright++) {
@@ -330,7 +453,7 @@ function bowl(model: VenueGeometry) {
         rim(next, topRadius - 3, 0.1),
         rim(next, topRadius - 3, 5.6),
         rim(t, topRadius - 3, 5.6),
-        "#656d69",
+        "#908474",
       );
       model.quad(
         rim(t, topRadius - 2.95, 4.1),
@@ -347,9 +470,10 @@ function bowl(model: VenueGeometry) {
     const n = pathPoint(t, BASE_RADIUS);
     const yaw = Math.atan2(n.nx, n.nz);
     for (let row = 2; row <= ROWS; row++) {
+      if (row >= 10 && row <= 13) continue;
       const r = rowRadius(row) - 0.64;
       model.box(
-        rim(t, r, rowFloor(row) - 0.34),
+        rim(t, r, (rowFloor(row, t) + rowFloor(row - 1, t)) / 2 - 0.11),
         [1.15, 0.22, 0.43],
         "#ded7c5",
         yaw,
@@ -357,7 +481,7 @@ function bowl(model: VenueGeometry) {
     }
     const landing = pathPoint(t, rowRadius(9) + 0.93);
     model.box(
-      [landing.x, rowFloor(9) + 0.015, landing.z],
+      [landing.x, rowFloor(9, t) + 0.015, landing.z],
       [1.28, 0.045, 0.61],
       "#c5b6a1",
       yaw,
@@ -365,48 +489,53 @@ function bowl(model: VenueGeometry) {
     // Break rails at the mid-height cross aisle.
     for (const [start, end] of [
       [2, 8],
-      [11, 17],
+      [14, 17],
     ]) {
       model.beam(
-        rim(t, rowRadius(start), rowFloor(start) + 0.78),
-        rim(t, rowRadius(end), rowFloor(end) + 0.78),
+        rim(t, rowRadius(start), rowFloor(start, t) + 0.78),
+        rim(t, rowRadius(end), rowFloor(end, t) + 0.78),
         0.062,
         steel,
       );
       for (let row = start; row <= end; row += 3) {
         model.beam(
-          rim(t, rowRadius(row), rowFloor(row)),
-          rim(t, rowRadius(row), rowFloor(row) + 0.78),
+          rim(t, rowRadius(row), rowFloor(row, t)),
+          rim(t, rowRadius(row), rowFloor(row, t) + 0.78),
           0.055,
           steel,
         );
       }
     }
   }
-  for (const [radius, y] of [
-    [BASE_RADIUS - 0.18, rowFloor(1)],
-    [topRadius + 1.48, rimHeight],
+  for (const [radius, y, row] of [
+    [BASE_RADIUS - 0.18, rowFloor(1), 1],
+    [topRadius + 1.48, rimHeight, ROWS],
   ]) {
     for (let i = 0; i < segments; i++) {
       const t = i / segments,
         end = (i + 1) / segments;
       model.beam(
-        rim(t, radius, y + 0.68),
-        rim(end, radius, y + 0.68),
+        rim(t, radius, y + 0.68, row),
+        rim(end, radius, y + 0.68, row),
         0.06,
         "#d7d6c9",
       );
       model.wire(
-        rim(t, radius, y + 0.33),
-        rim(end, radius, y + 0.33),
+        rim(t, radius, y + 0.33, row),
+        rim(end, radius, y + 0.33, row),
         "#9ca9a2",
       );
       if (i % 2 === 0)
-        model.beam(rim(t, radius, y), rim(t, radius, y + 0.68), 0.055, steel);
+        model.beam(
+          rim(t, radius, y, row),
+          rim(t, radius, y + 0.68, row),
+          0.055,
+          steel,
+        );
     }
   }
   // A small press booth on the long stand has the white cover visible in the supplied photographs.
-  const boothZ = -topRadius;
+  const boothZ = -topRadius - 3.71;
   model.box([2, rimHeight + 1.1, boothZ], [10, 2.2, 4], "#d1d7d0");
   model.box([2, rimHeight + 1.25, boothZ + 2.03], [9.2, 1.15, 0.09], "#46666e");
   for (let x = -2; x < 7; x += 1.8)
@@ -457,14 +586,48 @@ function floodlights(model: VenueGeometry) {
         dz = -Math.sin(yaw);
       const cx = x - 0.6 * xSign,
         cz = z - 0.6 * zSign;
-      model.box([cx, height + 1, cz], [5.1, 3.15, 0.34], "#6e7a76", yaw);
-      for (let col = 0; col < 7; col++)
-        for (let row = 0; row < 4; row++) {
-          const offset = (col - 3) * 0.67;
+      model.box([cx, height + 1.35, cz], [4.4, 5.65, 0.42], "#354242", yaw);
+      for (let j = 0; j <= 7; j++) {
+        model.box(
+          [
+            cx + Math.sin(yaw) * 0.32,
+            height - 1.4 + j * 0.78,
+            cz + Math.cos(yaw) * 0.32,
+          ],
+          [4.68, 0.11, 0.7],
+          "#98a19f",
+          yaw,
+        );
+      }
+      for (let j = -3; j <= 3; j++)
+        model.box(
+          [
+            cx + dx * j * 0.72 + Math.sin(yaw) * 0.35,
+            height + 1.33,
+            cz + dz * j * 0.72 + Math.cos(yaw) * 0.35,
+          ],
+          [0.09, 5.75, 0.47],
+          "#a8b0af",
+          yaw,
+        );
+      for (let k = 1; k < height; k += 0.38)
+        model.wire([cx - 0.31, k, cz], [cx + 0.31, k, cz], steel);
+      for (const side of [-1, 1])
+        model.beam(
+          [cx + 0.31 * side, 0, cz],
+          [cx + 0.31 * side, height, cz],
+          0.045,
+          steel,
+        );
+      for (const level of [10, 20, 30.9])
+        model.box([x, level, z], [3.1, 0.12, 3.1], steel);
+      for (let col = 0; col < 6; col++)
+        for (let row = 0; row < 7; row++) {
+          const offset = (col - 2.5) * 0.72;
           const center = new T.Vector3(
-            cx + dx * offset + 0.21 * Math.sin(yaw),
-            height + 0.05 + row * 0.62,
-            cz + dz * offset + 0.21 * Math.cos(yaw),
+            cx + dx * offset + 0.38 * Math.sin(yaw),
+            height - 1 + row * 0.78,
+            cz + dz * offset + 0.38 * Math.cos(yaw),
           );
           const rotation = new T.Quaternion().setFromAxisAngle(
             new T.Vector3(0, 1, 0),
@@ -474,13 +637,13 @@ function floodlights(model: VenueGeometry) {
             new T.Matrix4().compose(
               center,
               rotation,
-              new T.Vector3(0.46, 0.42, 0.105),
+              new T.Vector3(0.51, 0.51, 0.25),
             ),
           );
         }
     }
   const lights = new T.InstancedMesh(
-    new T.BoxGeometry(),
+    new T.CylinderGeometry(0.5, 0.42, 1, 10).rotateX(Math.PI / 2),
     new T.MeshStandardMaterial({
       color: "#f4f4de",
       emissive: "#fff1bb",
@@ -491,34 +654,32 @@ function floodlights(model: VenueGeometry) {
   lights.name = "Floodlight lenses";
   lamps.forEach((m, i) => lights.setMatrixAt(i, m));
   model.group.add(lights);
-}
-
-function scoreboard(model: VenueGeometry) {
-  const x = -(STRAIGHT / 2 + topRadius + 0.6);
-  const y = rowFloor(ROWS) + 3.4;
-  model.box([x, y, 0], [0.5, 4.5, 10.8], "#424c4e");
-  for (const z of [-4, 4]) model.box([x, y - 2.9, z], [0.3, 3.2, 0.3], steel);
-  const canvas = document.createElement("canvas");
-  canvas.width = 512;
-  canvas.height = 192;
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#1b2527";
-  ctx.fillRect(0, 0, 512, 192);
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#e3d08e";
-  ctx.font = "bold 54px sans-serif";
-  ctx.fillText("ТОРПЕДО", 256, 94);
-  ctx.font = "25px sans-serif";
-  ctx.fillText("В Л А Д И М И Р", 256, 139);
-  const map = new T.CanvasTexture(canvas);
-  map.colorSpace = T.SRGBColorSpace;
-  const face = new T.Mesh(
-    new T.PlaneGeometry(10.4, 4.12),
-    new T.MeshBasicMaterial({ map }),
-  );
-  face.rotation.y = Math.PI / 2;
-  face.position.set(x + 0.26, y, 0);
-  model.group.add(face);
+  const flare = document.createElement("canvas");
+  flare.width = flare.height = 128;
+  const context = flare.getContext("2d")!;
+  const gradient = context.createRadialGradient(64, 64, 1, 64, 64, 64);
+  gradient.addColorStop(0, "rgba(255,251,226,.95)");
+  gradient.addColorStop(0.18, "rgba(238,243,255,.53)");
+  gradient.addColorStop(0.43, "rgba(204,225,255,.11)");
+  gradient.addColorStop(1, "rgba(191,223,255,0)");
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 128, 128);
+  const glow = new T.SpriteMaterial({
+    map: new T.CanvasTexture(flare),
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  });
+  const spill = new T.Group();
+  spill.name = "Floodlight glow";
+  for (const u of [-1, 1])
+    for (const v of [-1, 1]) {
+      const sprite = new T.Sprite(glow);
+      sprite.position.set(u * 70.54, 34.36, v * 63.55);
+      sprite.scale.setScalar(23);
+      spill.add(sprite);
+    }
+  spill.visible = false;
+  model.group.add(spill);
 }
 
 function grounds(model: VenueGeometry, pitchMaterial: T.Material) {
@@ -571,8 +732,8 @@ function grounds(model: VenueGeometry, pitchMaterial: T.Material) {
     if (p.z < -40 && Math.abs(p.x) < 83) continue;
     if (Math.abs(Math.abs(p.x) - 72) < 7 && Math.abs(Math.abs(p.z) - 65) < 7)
       continue;
-    const h = 3.0 + random() * 3,
-      r = 1.45 + random() * 1.45;
+    const h = 5.2 + random() * 5.3,
+      r = 1.75 + random() * 1.14;
     model.box([p.x, h * 0.28, p.z], [0.34, h * 0.6, 0.38], "#736f5e");
     const rotation = new T.Quaternion().setFromEuler(
       new T.Euler(random() * 0.4, random() * 6, random() * 0.4),
@@ -584,7 +745,25 @@ function grounds(model: VenueGeometry, pitchMaterial: T.Material) {
         new T.Vector3(r, h * 0.45, r * 0.9),
       ),
     );
-    colors.push(new T.Color(palette[i % palette.length]));
+    const foliage = new T.Color(palette[i % palette.length]);
+    colors.push(foliage);
+    for (let j = 0; j < 9; j++) {
+      const angle = random() * Math.PI * 2,
+        spread = 0.48 + 0.32 * random(),
+        scale = r * (0.42 + 0.28 * random());
+      matrices.push(
+        new T.Matrix4().compose(
+          new T.Vector3(
+            p.x + Math.sin(angle) * r * spread,
+            h * (0.5 + 0.4 * random()),
+            p.z + Math.cos(angle) * r * spread,
+          ),
+          rotation,
+          new T.Vector3(scale, scale * 1.39, scale),
+        ),
+      );
+      colors.push(foliage.clone().multiplyScalar(0.74 + 0.34 * random()));
+    }
   }
   const trees = new T.InstancedMesh(
     new T.IcosahedronGeometry(1, 1),
@@ -595,17 +774,20 @@ function grounds(model: VenueGeometry, pitchMaterial: T.Material) {
     trees.setMatrixAt(i, m);
     trees.setColorAt(i, colors[i]);
   });
+  trees.castShadow = true;
+  trees.receiveShadow = true;
   model.group.add(trees);
 }
 
-export function buildVenue(): T.Group {
+export function buildVenue() {
   const model = new VenueGeometry();
   const pitchMaterial = infield(model);
   bowl(model);
+  architecture(model);
   floodlights(model);
-  scoreboard(model);
+  const scoreboard = buildScoreboard(model);
   grounds(model, pitchMaterial);
   const group = model.finish();
   group.name = "Большая спортивная арена";
-  return group;
+  return { group, scoreboard };
 }

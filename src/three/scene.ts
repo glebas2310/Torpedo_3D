@@ -1,4 +1,5 @@
 import * as T from "three";
+import { horizon } from "./horizon";
 import { chairGeometry } from "./chair";
 import { createCrowd, type CrowdMode } from "./crowd";
 import { buildMatch } from "./matchScene";
@@ -26,7 +27,7 @@ export function mount(
   canvas.setAttribute("aria-label", "Интерактивная трёхмерная модель стадиона");
   host.append(canvas);
   const scene = new T.Scene();
-  const venue = buildVenue();
+  const { group: venue, scoreboard } = buildVenue();
   scene.add(venue);
   const crowd = createCrowd();
   const match = buildMatch();
@@ -45,10 +46,12 @@ export function mount(
   );
   terrain.rotation.x = -Math.PI / 2;
   terrain.position.y = -2;
-  terrain.visible = false;
-  scene.add(terrain);
-  const sky = new T.HemisphereLight(0xfff5e2, 0x889f9d, 1.8);
-  const sun = new T.DirectionalLight(0xffdfad, 2.2);
+
+  const environment = horizon();
+  environment.group.add(terrain);
+  scene.add(environment.group);
+  const sky = new T.HemisphereLight(0xe0edff, 0x978c80, 1.58);
+  const sun = new T.DirectionalLight(0xffebcf, 2.55);
   sun.position.set(-90, 120, 45);
   sun.castShadow = true;
   Object.assign(sun.shadow.camera, {
@@ -69,27 +72,17 @@ export function mount(
   const lights = new T.Group();
   for (const x of [-71.4, 71.4])
     for (const z of [-64.4, 64.4]) {
-      const light = new T.PointLight(0xffe7b3, 14000, 185, 2);
+      const light = new T.PointLight(0xfff4de, 10500, 185, 2);
       light.position.set(x, 35, z);
       lights.add(light);
     }
   scene.add(lights);
   lights.visible = false;
   const geom = chairGeometry();
-  const farChair = new T.BoxGeometry(0.42, 0.28, 0.23).translate(
-    0,
-    0.08,
-    -0.055,
-  );
-  farChair.setAttribute(
-    "color",
-    new T.BufferAttribute(
-      new Float32Array(farChair.attributes.position.count * 3).fill(1),
-      3,
-    ),
-  );
+  const farChair = chairGeometry(false);
   const material = new T.MeshStandardMaterial({
-    roughness: 0.54,
+    side: T.DoubleSide,
+    roughness: 0.38,
     vertexColors: true,
   });
   const dummy = new T.Object3D();
@@ -113,7 +106,7 @@ export function mount(
   function chairLod(camera: T.Camera) {
     for (const { mesh, anchor } of chairBatches)
       mesh.geometry =
-        camera.position.distanceToSquared(anchor) < 31 * 31 ? geom : farChair;
+        camera.position.distanceToSquared(anchor) < 22 * 22 ? geom : farChair;
   }
   let pending = false;
   function invalidate() {
@@ -126,21 +119,23 @@ export function mount(
   let seated = false,
     dusk = false;
   function atmosphere() {
-    seated = rig.mode === "seat";
-    terrain.visible = seated;
+    seated = rig.groundView;
+    environment.group.visible = seated;
+    environment.light(dusk);
     host.classList.toggle("seated", seated);
     scene.fog = seated
-      ? new T.FogExp2(dusk ? "#5a6675" : "#b2c7c6", 0.0028)
+      ? new T.FogExp2(dusk ? "#5a6675" : "#b2c7c6", 0.00185)
       : null;
   }
   function draw(now: number) {
     pending = false;
-    if (seated !== (rig.mode === "seat")) atmosphere();
+    host.classList.toggle("in-sector", rig.mode === "sector");
+    if (seated !== rig.groundView) atmosphere();
     const elapsed = lastFrame === undefined ? 0 : (now - lastFrame) / 1000;
     const dt = Math.min(0.05, elapsed);
     lastFrame = now;
     const moving = rig.tick();
-    const fading = crowd.tick(dt);
+    const fading = crowd.tick(dt, playing);
     crowd.prepare(rig.camera, rig.mode === "seat" ? rig.seat?.id : undefined);
     chairLod(rig.camera);
     if (playing) {
@@ -150,9 +145,11 @@ export function mount(
       if (second !== displayedSecond || goals !== displayedGoals) {
         displayedSecond = second;
         displayedGoals = goals;
+        scoreboard.update(second, match.game.score);
         onMatch(second, match.game.score);
       }
     }
+    rig.trackBall(match.game.ball, dt, playing);
     renderer.render(scene, rig.camera);
     if (measure && elapsed > 0 && document.visibilityState === "visible") {
       frameTimes.push(elapsed * 1000);
@@ -162,8 +159,10 @@ export function mount(
           "TORPEDO performance",
           JSON.stringify({
             mode: rig.mode,
-            medianMs: Math.round(sorted[50] * 10) / 10,
-            p95Ms: Math.round(sorted[94] * 10) / 10,
+            medianMs:
+              Math.round(sorted[Math.floor(sorted.length * 0.5)] * 10) / 10,
+            p95Ms:
+              Math.round(sorted[Math.ceil(sorted.length * 0.95) - 1] * 10) / 10,
             triangles: renderer.info.render.triangles,
             calls: renderer.info.render.calls,
           }),
@@ -182,7 +181,7 @@ export function mount(
     renderer.setSize(w, h);
     rig.camera.aspect = w / h;
     rig.camera.updateProjectionMatrix();
-    if (rig.mode === "overview" || rig.mode === "bird")
+    if (rig.mode === "overview" || rig.mode === "bird" || rig.mode === "board")
       rig.goto(rig.mode, undefined, true);
     invalidate();
   });
@@ -192,9 +191,9 @@ export function mount(
     occupied: new T.Color("#b44a45"),
     blocked: new T.Color("#697474"),
     selected: new T.Color("#fff247"),
-    lower: new T.Color("#e7ab2b"),
-    orange: new T.Color("#d7812f"),
-    upper: new T.Color("#b83530"),
+    lower: new T.Color("#f8bf12"),
+    orange: new T.Color("#ef7314"),
+    upper: new T.Color("#ce211f"),
     dim: new T.Color("#53605c"),
   };
   let pickSection: number | null = null;
@@ -210,7 +209,7 @@ export function mount(
         const c = chosen.has(s.id)
           ? palette.selected
           : section === null
-            ? s.row <= 6
+            ? s.row <= 4
               ? palette.lower
               : s.row <= 9
                 ? palette.orange
@@ -240,7 +239,7 @@ export function mount(
   canvas.addEventListener("pointerup", (e) => {
     if (
       !down ||
-      rig.mode === "seat" ||
+      rig.groundView ||
       Math.hypot(down.x - e.clientX, down.y - e.clientY) > 4
     ) {
       down = null;
@@ -263,15 +262,18 @@ export function mount(
   });
   function lighting(evening: boolean) {
     dusk = evening;
+    scoreboard.lighting(dusk);
+    match.shade.visible = !dusk;
     atmosphere();
     const lamp = venue.getObjectByName("Floodlight lenses") as T.InstancedMesh<
       T.BufferGeometry,
       T.MeshStandardMaterial
     >;
     lamp.material.emissiveIntensity = evening ? 2 : 0.24;
+    venue.getObjectByName("Floodlight glow")!.visible = evening;
     lights.visible = evening;
-    sky.intensity = evening ? 0.55 : 1.8;
-    sun.intensity = evening ? 0.38 : 2.2;
+    sky.intensity = evening ? 0.51 : 1.58;
+    sun.intensity = evening ? 0.32 : 2.55;
     fill.intensity = evening ? 0.65 : 1;
     host.classList.toggle("evening", evening);
     invalidate();
@@ -286,9 +288,9 @@ export function mount(
       target = new T.WebGLRenderTarget(w, h);
     target.texture.colorSpace = T.SRGBColorSpace;
     const oldBackground = scene.background,
-      oldTerrain = terrain.visible;
+      oldTerrain = environment.group.visible;
     scene.background = new T.Color(dusk ? "#5a6675" : "#b2c7c6");
-    terrain.visible = true;
+    environment.group.visible = true;
     try {
       renderer.setRenderTarget(target);
       chairLod(cam);
@@ -309,7 +311,7 @@ export function mount(
       return out;
     } finally {
       scene.background = oldBackground;
-      terrain.visible = oldTerrain;
+      environment.group.visible = oldTerrain;
       renderer.setRenderTarget(null);
       target.dispose();
       invalidate();

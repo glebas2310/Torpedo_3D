@@ -1,6 +1,6 @@
 import * as T from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { byId, bySection, type Seat } from "../domain/seats";
+import { spectatorGeometry } from "./people";
+import { bySection, type Seat } from "../domain/seats";
 
 export type CrowdMode = "booked" | "full" | "empty";
 const clothing = [
@@ -17,93 +17,100 @@ const clothing = [
   "#345b65",
 ];
 const palette = clothing.map((color) => new T.Color(color));
-const hiddenMatrix = new T.Matrix4().makeScale(0, 0, 0);
 
-function spectatorGeometry(detail: boolean) {
-  const parts: T.BufferGeometry[] = [];
-  function part(geometry: T.BufferGeometry, hex: string, tint: number) {
-    const color = new T.Color(hex);
-    const colors = new Float32Array(geometry.attributes.position.count * 4);
-    for (let i = 0; i < colors.length; i += 4)
-      colors.set([color.r, color.g, color.b, tint], i);
-    geometry.setAttribute("color", new T.BufferAttribute(colors, 4));
-    parts.push(geometry);
+const gesture = `
+  float seed=fract(dot(instanceMatrix[3].xyz,vec3(.721,.341,.257)));
+  float beat=crowdTime*(.78+.37*seed)+seed*73.;
+  float cycle=mod(beat,14.);
+  float clap=smoothstep(0.,.48,cycle)*(1.-smoothstep(2.6,3.1,cycle));
+  float talk=smoothstep(4.,5.,cycle)*(1.-smoothstep(7.,8.,cycle));
+  float wave=smoothstep(9.,9.6,cycle)*(1.-smoothstep(10.6,11.4,cycle));
+  float side=seed>.5?1.:-1.;
+  if(joint==1.){
+    float yaw=.12*sin(beat*.72)+side*talk*1.13;
+    vec3 p=transformed-vec3(0,.63,.012);
+    float nod=.053*sin(beat*3.6)*talk+.025*sin(beat);
+    p.yz=mat2(cos(nod),sin(nod),-sin(nod),cos(nod))*p.yz;
+    mat2 turn=mat2(cos(yaw),-sin(yaw),sin(yaw),cos(yaw));
+    p.xz=turn*p.xz;
+    transformed=p+vec3(0,.63,.012);
+  } else if(joint==2. || joint==3.){
+    float hand=joint==2.?-1.:1.;
+    float lift=hand==side?wave:0.;
+    vec3 pivot=vec3(hand*.194,.231,.068);
+    vec3 p=transformed-pivot;
+    float yaw=-hand*mix(.18+.12*sin(beat*.4)+talk*.21,.56+.19*cos(beat*18.),clap);
+    float bend=.09+.83*clap+lift*(1.65+.22*sin(beat*7.))+talk*(.61+.23*sin(beat*6.+hand));
+    // Rotate inwards first so the palms meet in front of the chest.
+    p.xz=mat2(cos(yaw),-sin(yaw),sin(yaw),cos(yaw))*p.xz;
+    p.yz=mat2(cos(bend),-sin(bend),sin(bend),cos(bend))*p.yz;
+    p.x-=hand*clap*.021;
+    transformed=p+pivot;
   }
-  function oval(
-    x: number,
-    y: number,
-    z: number,
-    sx: number,
-    sy: number,
-    sz: number,
-    color: string,
-    tint = 0,
-  ) {
-    part(
-      new T.SphereGeometry(1, detail ? 7 : 5, detail ? 4 : 3)
-        .scale(sx, sy, sz)
-        .translate(x, y, z),
-      color,
-      tint,
-    );
-  }
-  oval(0, 0.35, -0.045, 0.236, 0.32, 0.141, "#f4f1eb", 1);
-  oval(0, 0.785, -0.036, 0.099, 0.126, 0.098, "#cf9d7c", 0.5);
-  if (detail) {
-    oval(0, 0.725, 0.054, 0.063, 0.068, 0.024, "#d4a480", 0.5);
-    oval(0, 0.855, -0.048, 0.102, 0.073, 0.103, "#4a3c31", 0.25);
-    oval(0, 0.625, -0.04, 0.058, 0.069, 0.058, "#bc8c6f", 0.5);
-    for (const side of [-1, 1]) {
-      oval(side * 0.112, 0.074, 0.125, 0.087, 0.092, 0.236, "#424852");
-      oval(side * 0.112, -0.175, 0.31, 0.073, 0.222, 0.072, "#39424d");
-      oval(side * 0.112, -0.368, 0.356, 0.075, 0.044, 0.118, "#263039");
-      oval(side * 0.185, 0.34, -0.027, 0.081, 0.219, 0.079, "#e7e8e2", 1);
-      oval(side * 0.177, 0.188, 0.087, 0.065, 0.058, 0.138, "#edeee5", 1);
-      oval(side * 0.156, 0.15, 0.213, 0.045, 0.035, 0.066, "#ca997a", 0.5);
-    }
-  }
-  const result = mergeGeometries(parts)!;
-  parts.forEach((part) => part.dispose());
-  return result;
-}
-
+  transformed.z+=max(position.y-.14,0.)*(.037*sin(beat*.6)+.075*talk);
+`;
 export function createCrowd() {
   const group = new T.Group();
   group.name = "Зрители";
   const fade = { value: 0 };
-  const material = new T.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.94,
-  });
-  // Opaque coverage fade keeps correct depth at every seat without transparent sorting.
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.crowdFade = fade;
-    shader.vertexShader = shader.vertexShader.replace(
-      "#include <color_vertex>",
-      `
+  const time = { value: 0 };
+  function materialFor(animated: boolean) {
+    const material = new T.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.94,
+    });
+    // Opaque coverage fade keeps correct depth at every seat without transparent sorting.
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.crowdFade = fade;
+      if (animated) {
+        shader.uniforms.crowdTime = time;
+        shader.vertexShader =
+          "attribute float joint; uniform float crowdTime;\n" +
+          shader.vertexShader.replace(
+            "#include <begin_vertex>",
+            "#include <begin_vertex>\n" + gesture,
+          );
+      }
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <color_vertex>",
+        `
       // The fourth channel marks cloth, skin and hair; it is not opacity.
       vec3 surfaceColor = color.rgb;
       if (color.a > .75) surfaceColor *= instanceColor;
       else if (color.a > .1) {
         vec3 anchor = instanceMatrix[3].xyz;
         float shade = fract(dot(anchor, vec3(.239,.537,.371)));
-        surfaceColor *= color.a > .4 ? mix(.53,1.14,shade) : mix(.36,1.65,shade);
+        if(color.a>.4) surfaceColor*=mix(.39,1.18,sqrt(shade));
+        else{
+          float h=fract(dot(anchor,vec3(.52,.689,.176)));
+          surfaceColor*=mix(.16,2.1,h*h);
+          if(h>.86)surfaceColor=mix(surfaceColor,vec3(.38,.35,.31),(h-.86)*6.);
+        }
       }
       vColor = vec4(surfaceColor, 1.0);
     `,
-    );
-    shader.fragmentShader =
-      "uniform float crowdFade;\n" +
-      shader.fragmentShader.replace(
-        "#include <alphatest_fragment>",
-        `
+      );
+      shader.fragmentShader =
+        "uniform float crowdFade;\n" +
+        shader.fragmentShader.replace(
+          "#include <alphatest_fragment>",
+          `
         if (crowdFade < 1.0 && fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) >= crowdFade) discard;
       `,
-      );
-  };
-  const geometries = [spectatorGeometry(false), spectatorGeometry(true)];
+        );
+    };
+    material.customProgramCacheKey = () => (animated ? "gesture" : "still");
+    return material;
+  }
+  const far = materialFor(false),
+    near = materialFor(true);
+  const geometries = [
+    spectatorGeometry(0),
+    spectatorGeometry(1),
+    ...Array.from({ length: 6 }, (_, i) => spectatorGeometry(2, i)),
+  ];
   const dummy = new T.Object3D();
-  const matrix = new T.Matrix4();
+
   const tint = new T.Color();
   const clusters = [...bySection.values()].flatMap((places) => {
     const partitions: Seat[][] = [[], [], [], []];
@@ -113,33 +120,42 @@ export function createCrowd() {
       );
     return partitions.filter((part) => part.length);
   });
-  const batches = clusters.map((places) => {
-    const meshes = geometries.map((geometry) => {
-      const mesh = new T.InstancedMesh(geometry, material, places.length);
-      mesh.count = 0;
-      mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
-      group.add(mesh);
-      return mesh;
-    });
-    const centre = places[Math.floor(places.length / 2)];
-    return { places, meshes, centre, slots: new Map<string, number>() };
-  });
-  const batchOf = new Map(
-    batches.flatMap((batch) =>
-      batch.places.map((seat) => [seat.id, batch] as const),
-    ),
-  );
+
+  // Keep the far stand in opaque, frustum-culled clusters. Nearby variants share
+  // a small pool instead of allocating a copy of every style for every seat.
+  function instances(
+    geometry: T.BufferGeometry,
+    count: number,
+    animated: boolean,
+  ) {
+    const mesh = new T.InstancedMesh(geometry, animated ? near : far, count);
+    mesh.count = 0;
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    group.add(mesh);
+    return mesh;
+  }
+  const batches = clusters.map((places) => ({
+    places,
+    centre: places[Math.floor(places.length / 2)],
+    far: instances(geometries[0], places.length, false),
+    near: instances(geometries[1], places.length, true),
+    local: false,
+  }));
+  const close = geometries.slice(2).map((g) => instances(g, 512, true));
+  const lastCamera = new T.Vector3(Infinity, 0, 0);
+  let lastSeat: string | undefined;
+  let dirty = true;
   let mode: CrowdMode = "booked";
   let booked: ReadonlySet<string> = new Set();
   let population: Exclude<CrowdMode, "empty"> = "booked";
-  let populationDirty = false;
-  let omitted: Seat | undefined;
+
   function appearance(place: Seat) {
-    const hash =
+    const key =
       Math.imul(
         place.sector * 619 + place.row * 109 + place.number,
         2654435761,
       ) >>> 0;
+    const hash = Math.imul(key ^ (key >>> 15), 0x85ebca6b) >>> 0;
     dummy.position.set(place.x, place.y, place.z);
     dummy.rotation.set(
       (((hash >>> 13) % 11) - 5) * 0.012,
@@ -157,65 +173,76 @@ export function createCrowd() {
       .copy(palette[hash % palette.length])
       .multiplyScalar(0.87 + (hash % 18) / 100);
   }
-  function populate() {
-    for (const { places, meshes, slots } of batches) {
-      slots.clear();
-      let index = 0;
-      for (const place of places) {
-        if (population !== "full" && !booked.has(place.id)) continue;
-        appearance(place);
-        slots.set(place.id, index);
-        for (const mesh of meshes) {
-          mesh.setMatrixAt(index, dummy.matrix);
-          mesh.setColorAt(index, tint);
-        }
-        index++;
-      }
-      for (const mesh of meshes) {
-        mesh.count = index;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-        if (index) mesh.computeBoundingSphere();
-      }
-    }
-    const previous = omitted;
-    omitted = undefined;
-    exclude(previous);
+
+  function finish(mesh: T.InstancedMesh) {
+    mesh.visible = mesh.count > 0;
+    if (!mesh.visible) return;
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.instanceColor!.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    mesh.boundingSphere!.radius += 0.25;
   }
-  function exclude(place?: Seat) {
-    if (place === omitted) return;
-    for (const seat of [omitted, place]) {
-      if (!seat) continue;
-      const batch = batchOf.get(seat.id)!;
-      const slot = batch.slots.get(seat.id);
-      if (slot === undefined) continue;
-      appearance(seat);
-      matrix.copy(seat === place ? hiddenMatrix : dummy.matrix);
-      for (const mesh of batch.meshes) {
-        mesh.setMatrixAt(slot, matrix);
-        mesh.instanceMatrix.needsUpdate = true;
+  function distribute(camera: T.Camera, seatId?: string) {
+    if (
+      !dirty &&
+      seatId === lastSeat &&
+      lastCamera.distanceToSquared(camera.position) < 0.45
+    )
+      return;
+    lastCamera.copy(camera.position);
+    lastSeat = seatId;
+    for (const mesh of close) mesh.count = 0;
+    const distance = (s: Seat) =>
+      (s.x - lastCamera.x) ** 2 +
+      (s.y - lastCamera.y) ** 2 +
+      (s.z - lastCamera.z) ** 2;
+    for (const b of batches) {
+      const local = distance(b.centre) < 33 ** 2;
+      if (!dirty && !local && !b.local) continue;
+      b.local = local;
+      b.near.count = b.far.count = 0;
+      for (const seat of b.places) {
+        if (
+          seat.id === seatId ||
+          (population === "booked" && !booked.has(seat.id))
+        )
+          continue;
+        const d = local ? distance(seat) : Infinity;
+        const style =
+          ((Math.imul(
+            seat.sector * 607 + seat.row * 59 + seat.number,
+            0x85ebca6b,
+          ) >>>
+            16) ^
+            seat.number) %
+          close.length;
+        const mesh =
+          d < 5.25 ** 2 ? close[style] : d < 16 ** 2 ? b.near : b.far;
+        appearance(seat);
+        mesh.setMatrixAt(mesh.count, dummy.matrix);
+        mesh.setColorAt(mesh.count++, tint);
       }
+      finish(b.near);
+      finish(b.far);
     }
-    omitted = place;
+    close.forEach(finish);
+    dirty = false;
   }
   function set(next: CrowdMode, reservations: ReadonlySet<string>) {
-    populationDirty ||= booked !== reservations;
+    dirty ||= population === "booked" && booked !== reservations;
     booked = reservations;
     mode = next;
-    if (population === "booked" && populationDirty) {
-      populate();
-      populationDirty = false;
-    }
   }
-  function tick(dt: number) {
+  function tick(dt: number, playing: boolean) {
+    if (playing) time.value = (time.value + dt) % 86400;
     const changing = mode !== "empty" && mode !== population;
     const target = Number(mode !== "empty" && !changing);
     const step = dt * 5.7;
     fade.value += T.MathUtils.clamp(target - fade.value, -step, step);
     if (changing && fade.value === 0) {
       population = mode as Exclude<CrowdMode, "empty">;
-      populate();
-      populationDirty = false;
+      dirty = true;
+
       return true;
     }
     return fade.value !== target;
@@ -223,17 +250,7 @@ export function createCrowd() {
   function prepare(camera: T.Camera, seatId?: string) {
     group.visible = fade.value > 0;
     if (!group.visible) return;
-    exclude(seatId ? byId.get(seatId) : undefined);
-    for (const { meshes, centre } of batches) {
-      const distance = Math.hypot(
-        camera.position.x - centre.x,
-        camera.position.y - centre.y,
-        camera.position.z - centre.z,
-      );
-      const close = distance < 16;
-      meshes[0].visible = !close && meshes[0].count > 0;
-      meshes[1].visible = close && meshes[1].count > 0;
-    }
+    distribute(camera, seatId);
   }
   function snapshot(
     camera: T.Camera,
@@ -245,7 +262,7 @@ export function createCrowd() {
     const oldOpacity = fade.value;
     if (preview !== "empty" && population !== preview) {
       population = preview;
-      populate();
+      dirty = true;
     }
     fade.value = Number(preview !== "empty");
     prepare(camera, seatId);
@@ -255,7 +272,7 @@ export function createCrowd() {
       fade.value = oldOpacity;
       if (population !== oldPopulation) {
         population = oldPopulation;
-        populate();
+        dirty = true;
       }
     }
   }

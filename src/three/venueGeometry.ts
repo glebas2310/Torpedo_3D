@@ -150,7 +150,12 @@ export class VenueGeometry {
     this.group.add(
       new T.LineSegments(
         lines,
-        new T.LineBasicMaterial({ vertexColors: true }),
+        new T.LineBasicMaterial({
+          vertexColors: true,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+        }),
       ),
     );
     return this.group;

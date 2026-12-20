@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Vector3, MathUtils } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { SEATED_EYE_HEIGHT, type Seat } from "../domain/seats";
-export type Mode = "overview" | "bird" | "sector" | "seat";
+export type Mode = "overview" | "bird" | "sector" | "seat" | "board" | "field";
 export function eye(seat: Seat) {
   return new Vector3(seat.x, seat.y + SEATED_EYE_HEIGHT, seat.z);
 }
@@ -18,6 +18,18 @@ export class CameraRig {
   readonly controls: OrbitControls;
   mode: Mode = "overview";
   seat?: Seat;
+  get groundView() {
+    return (
+      this.mode === "seat" || this.mode === "board" || this.mode === "field"
+    );
+  }
+  private target = new Vector3();
+  trackBall(ball: { x: number; z: number }, dt: number, playing: boolean) {
+    if (this.mode !== "field" || this.flight) return;
+    this.target.set(ball.x, 1.05, ball.z);
+    this.controls.target.lerp(this.target, playing ? 1 - Math.exp(-dt * 6) : 1);
+    this.camera.lookAt(this.controls.target);
+  }
   private yaw = 0;
   private pitch = 0;
   private flight?: {
@@ -68,7 +80,7 @@ export class CameraRig {
     canvas.addEventListener(
       "wheel",
       (e) => {
-        if (this.mode === "seat") {
+        if (this.groundView) {
           e.preventDefault();
           this.zoom(e.deltaY > 0 ? 1.12 : 0.88);
         }
@@ -78,8 +90,12 @@ export class CameraRig {
   }
   zoom(factor: number) {
     if (this.flight) return;
-    if (this.mode === "seat") {
-      this.camera.fov = MathUtils.clamp(this.camera.fov * factor, 28, 84);
+    if (this.groundView) {
+      this.camera.fov = MathUtils.clamp(
+        this.camera.fov * factor,
+        this.mode === "seat" ? 28 : 9,
+        84,
+      );
       this.camera.updateProjectionMatrix();
     } else {
       const offset = this.camera.position.clone().sub(this.controls.target);
@@ -106,6 +122,11 @@ export class CameraRig {
     if (mode === "seat" && seat) {
       position = eye(seat);
       focus.set(0, 0, 0);
+    } else if (mode === "board") {
+      position = new Vector3(-62, 3.2, 0);
+      focus.set(-109, 11.2, 0);
+    } else if (mode === "field") {
+      position = new Vector3(0, 1.7, 35.6);
     } else if (mode === "sector" && seat) {
       focus.set(seat.x, seat.y, seat.z);
       position = focus
@@ -124,10 +145,17 @@ export class CameraRig {
       const distance =
         mode === "bird"
           ? Math.max(253, 338 / cam.aspect)
-          : Math.max(216, 345 / cam.aspect);
+          : Math.max(233, 372 / cam.aspect);
       position = direction.normalize().multiplyScalar(distance);
     }
-    const endFov = mode === "seat" ? 72 : 39;
+    const endFov =
+      mode === "seat"
+        ? 72
+        : mode === "board"
+          ? Math.min(80, Math.max(23, 26 / cam.aspect))
+          : mode === "field"
+            ? 25
+            : 39;
     this.controls.enabled = false;
     this.flight = {
       from: cam.position.clone(),
@@ -156,7 +184,7 @@ export class CameraRig {
     this.camera.lookAt(this.controls.target);
     if (t === 1) {
       this.flight = undefined;
-      this.controls.enabled = this.mode !== "seat";
+      this.controls.enabled = !this.groundView;
       if (this.controls.enabled) this.controls.update();
     }
     return t < 1;

@@ -6,7 +6,14 @@ export const STRAIGHT = 84.39;
 export const TRACK_RADIUS = 36.5;
 export const rowRadius = (row: number) =>
   BASE_RADIUS + (row - 0.5) * 0.85 + (row > 9 ? 1.5 : 0);
-export const rowFloor = (row: number) => 1.25 + (row - 1) * 0.45;
+// The first seating tier clears the glazed south pavilion, tapering to the common upper rim.
+export function rowFloor(row: number, t?: number) {
+  const base = 1.25 + (row - 1) * 0.45;
+  if (t === undefined || row === ROWS) return base;
+  const { nx } = pathPoint(t, BASE_RADIUS);
+  const u = Math.min(1, Math.max(0, (-nx - 0.75) / 0.165));
+  return base + (2.48 * u * u * (3 - 2 * u) * (ROWS - row)) / (ROWS - 1);
+}
 export const loopLength = (r: number) => 2 * STRAIGHT + 2 * Math.PI * r;
 
 // Use one reference perimeter to keep radial aisles aligned across all tiers.
