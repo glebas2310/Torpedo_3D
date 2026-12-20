@@ -77,6 +77,8 @@ function renderScore(time: number, score: readonly number[]) {
     pad(Math.floor(time / 60)) + ":" + pad(time % 60);
 }
 const paths: Record<string, string> = {
+  back: "M20 12H4m7-7-7 7 7 7",
+  pitch: "M2 5h20v14H2z M12 5v14 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   ticket: "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7v2m0 2v2m0 2v2",
   info: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M12 11v6 M12 7v.1",
   pin: "M12 22s8-8 8-14a8 8 0 1 0-16 0c0 6 8 14 8 14z M15 8a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
@@ -113,16 +115,38 @@ function say(text: string) {
 }
 function stateMode(next: Mode, s?: Seat) {
   mode = next;
+  document.querySelector("aside")!.classList.toggle("preview", next === "seat");
+  el("returnSector").hidden = next !== "seat";
+  if (next === "seat" && s)
+    el("returnSector").querySelector("span")!.textContent =
+      "Сектор " +
+      pad(s.sector) +
+      "  ·  Ряд " +
+      s.row +
+      "  ·  Место " +
+      s.number;
+  el("view").hidden = !active || next === "seat";
+  el("scene").dataset.mode = next;
   viewer?.rig.goto(next, s);
-  viewer?.colors(next === "seat" ? null : section, chosen, booked);
-  for (const id of ["overview", "bird"])
+  viewer?.colors(next === "sector" ? section : null, chosen, booked);
+  const label =
+    next === "board"
+      ? "Вернуться с табло"
+      : "Торпедо — Родина · Показать табло";
+  el("board").title = label;
+  el("board").setAttribute("aria-label", label);
+  for (const id of ["overview", "bird", "board", "field"])
     el(id).setAttribute("aria-pressed", String(next === id));
   el("sceneCaption").textContent =
-    next === "seat" && s
-      ? "Место " + s.id + " · Перетащите, чтобы осмотреться"
-      : next === "sector"
-        ? "Выберите кресло на трибуне или в списке ряда"
-        : "Вращайте модель и выбирайте кресла";
+    next === "board"
+      ? "Южная трибуна · Нажмите на счёт для возврата"
+      : next === "field"
+        ? "Камера следит за мячом · Колесо мыши меняет масштаб"
+        : next === "seat" && s
+          ? "Перетащите, чтобы осмотреться"
+          : next === "sector"
+            ? "Выберите кресло на трибуне или в списке ряда"
+            : "Вращайте модель и выбирайте кресла";
 }
 function render() {
   const filtered = sections.filter(
@@ -144,7 +168,8 @@ function render() {
   );
   sector.value = section ? String(section) : "";
   const group = sectorSeats();
-  el("rowPicker").hidden = !section;
+  el("rowPicker").hidden = el("filters").hidden = el("all").hidden = !section;
+
   if (section) {
     const rows = [...new Set(group.map((s) => s.row))];
     row.replaceChildren(...rows.map((r) => new Option(String(r), String(r))));
@@ -194,29 +219,41 @@ function render() {
       " м</b></div><div><small>Демо-цена</small><b>" +
       money(active.price) +
       "</b></div></div>"
-    : '<p class="empty">Выберите сектор, чтобы увидеть ряды и проверить вид на поле.</p>';
-  if (!active && !section) {
-    const names = [...new Set(filtered.map((s) => s.stand))];
-    const list = document.createElement("div");
-    list.className = "stands";
-    for (const name of names) {
-      const group = filtered.filter((s) => s.stand === name),
-        b = document.createElement("button");
-      b.innerHTML =
-        "<strong>" +
-        name +
-        " трибуна</strong><small>" +
-        number.format(group.reduce((sum, s) => sum + freeIn(s.number), 0)) +
-        " свободно</small>";
-      b.onclick = () => {
-        stand.value = name;
-        selectSection(group[0].number);
-      };
-      list.append(b);
+    : "";
+  if (!section) {
+    el("details").innerHTML = '<div class="label">Сектора по трибунам</div>';
+    for (const name of new Set(filtered.map((s) => s.stand))) {
+      const items = filtered.filter((s) => s.stand === name);
+      const block = document.createElement("section");
+      block.className = "stand";
+      const angle = { Западная: 0, Северная: 90, Восточная: 180, Южная: 270 }[
+        name
+      ];
+      block.innerHTML = `<h3><svg aria-hidden="true" viewBox="0 0 36 36"><g transform="rotate(${angle} 18 18)"><rect x="4" y="6" width="28" height="24" rx="11" fill="none" stroke="#52555d" stroke-width="4"/><path d="M10 7Q12 6 15 6H21Q24 6 26 7" fill="none" stroke="#ffcb32" stroke-width="4"/></g></svg>${name}<small>${number.format(items.reduce((sum, s) => sum + freeIn(s.number), 0))} своб.</small></h3><div class="sectors"></div>`;
+      for (const item of items) {
+        const button = document.createElement("button");
+        button.textContent = pad(item.number);
+        button.title =
+          "Сектор " +
+          button.textContent +
+          " · " +
+          freeIn(item.number) +
+          " свободно";
+        button.setAttribute("aria-label", button.title);
+        button.onclick = () => {
+          stand.value = name;
+          selectSection(item.number);
+          const panel = document.querySelector("aside")!;
+          panel.scrollTop = 0;
+          if (matchMedia("(max-width:800px)").matches)
+            panel.scrollIntoView({ block: "start" });
+        };
+        block.lastElementChild!.append(button);
+      }
+      el("details").append(block);
     }
-    el("details").append(list);
   }
-  el("view").hidden = !active;
+  el("view").hidden = !active || mode === "seat";
   el("compareCrowds").hidden = !active;
   el<HTMLButtonElement>("compareCrowds").disabled = !viewer;
   el<HTMLButtonElement>("view").disabled = !viewer;
@@ -253,13 +290,15 @@ function render() {
       "</button></div>";
   } else el("cart").replaceChildren();
   el("orderCount").textContent = String(history.length);
-  viewer?.colors(mode === "seat" ? null : section, chosen, booked);
+  el("history").setAttribute("aria-label", "Мои брони · " + history.length);
+  viewer?.colors(mode === "sector" ? section : null, chosen, booked);
 }
 function inspect(s: Seat, add: boolean) {
   active = s;
   section = s.sector;
   stand.value = s.stand;
   selectedRow = s.row;
+  search.value = s.id;
   if (add && status(s) === "free") chosen.add(s.id);
   say(
     status(s) === "free"
@@ -268,7 +307,7 @@ function inspect(s: Seat, add: boolean) {
   );
   render();
   stateMode("seat", s);
-  if (matchMedia("(max-width:720px)").matches)
+  if (matchMedia("(max-width:800px)").matches)
     el("scene").scrollIntoView({ block: "center", behavior: "smooth" });
 }
 function selectSection(value: number | null) {
@@ -278,15 +317,25 @@ function selectSection(value: number | null) {
   say("");
   render();
   if (value) {
-    const group = bySection.get(value)!;
-    stateMode("sector", group[Math.floor(group.length / 2)]);
+    const middle = bySection.get(value)!.filter((s) => s.row === 9);
+    stateMode("sector", middle[Math.floor(middle.length / 2)]);
   } else stateMode("overview");
 }
 stand.onchange = () =>
   selectSection(
     stand.value ? sections.find((s) => s.stand === stand.value)!.number : null,
   );
-sector.onchange = () => selectSection(Number(sector.value) || null);
+el("all").onclick = () => {
+  stand.value = "";
+  selectSection(null);
+};
+el("returnSector").onclick = () => {
+  if (active) stateMode("sector", active);
+};
+sector.onchange = () => {
+  if (!sector.value) stand.value = "";
+  selectSection(Number(sector.value) || null);
+};
 row.onchange = () => {
   selectedRow = Number(row.value);
   active = undefined;
@@ -313,11 +362,21 @@ el("view").onclick = () => {
   if (active) inspect(active, false);
 };
 el("overview").onclick = () => {
-  section = null;
   stand.value = "";
-  render();
-  stateMode("overview");
+  selectSection(null);
 };
+let previousMode: Mode = "overview";
+let previousSeat: Seat | undefined;
+el("board").onclick = () => {
+  if (mode === "board") {
+    stateMode(previousMode, previousSeat);
+  } else {
+    previousMode = mode;
+    previousSeat = viewer?.rig.seat ?? active;
+    stateMode("board");
+  }
+};
+el("field").onclick = () => stateMode("field");
 el("bird").onclick = () => stateMode("bird");
 el("plus").onclick = () => viewer?.rig.zoom(0.83);
 el("minus").onclick = () => viewer?.rig.zoom(1.2);

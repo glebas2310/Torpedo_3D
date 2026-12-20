@@ -3,16 +3,39 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#111715" />
+    <meta name="theme-color" content="#111215" />
     <title>Торпедо · Выбор места на стадионе</title>
   </head>
   <body>
     <header>
       <div class="wordmark">
-        <b aria-hidden="true">Т</b> TORPEDO<span>3D</span>
+        <svg aria-hidden="true" viewBox="0 0 46 36">
+          <path fill="#fa4039" d="M6 2H46L42 11H29L19 34H8L18 11H2Z" />
+          <path fill="#ffca25" d="M28 15H35L27 34H20Z" /></svg
+        >TORPEDO<span>3D</span>
+      </div>
+      <div class="match-chip" aria-label="Демонстрационный матч">
+        <button
+          id="board"
+          class="match-score"
+          title="Торпедо — Родина · Показать табло"
+          aria-label="Показать табло"
+          aria-pressed="false"
+        >
+          <span>Торпедо</span><b id="score">0 : 0</b><span>Родина</span>
+        </button>
+        <time id="matchTime">00:00</time>
+        <button
+          type="button"
+          id="matchPause"
+          aria-label="Приостановить матч"
+          title="Приостановить матч"
+        >
+          Ⅱ
+        </button>
       </div>
       <div class="header-end">
-        <button id="history">
+        <button id="history" aria-label="Мои брони">
           <i data-icon="ticket"></i><span>Мои брони</span
           ><em id="orderCount">0</em></button
         ><button id="info" class="round" aria-label="О стадионе">
@@ -23,33 +46,20 @@
     <main>
       <section class="stage" aria-label="Обзор стадиона">
         <div class="heading">
-          <div class="overline"><i></i> БОЛЬШАЯ СПОРТИВНАЯ АРЕНА</div>
           <h1>Стадион «Торпедо»</h1>
-          <p><i data-icon="pin"></i> Владимир, ул. Дворянская, 16-а</p>
+          <p><i data-icon="pin"></i> Владимир · Дворянская, 16А</p>
         </div>
+        <button id="returnSector" title="Вернуться к сектору" hidden>
+          <i data-icon="back"></i><span></span>
+        </button>
         <div id="scene">
           <div id="loading" role="status">Загрузка 3D-модели…</div>
         </div>
         <div class="light">
-          <button id="day" aria-pressed="true">
+          <button title="Дневное освещение" id="day" aria-pressed="true">
             <i data-icon="sun"></i> День</button
-          ><button id="night" aria-pressed="false">
+          ><button title="Вечернее освещение" id="night" aria-pressed="false">
             <i data-icon="moon"></i> Вечер
-          </button>
-        </div>
-        <div class="match-chip" aria-label="Демонстрационный матч">
-          <span class="match-score"
-            ><i class="kit-home"></i><b id="score">0 : 0</b
-            ><i class="kit-away"></i
-          ></span>
-          <time id="matchTime">00:00</time>
-          <button
-            type="button"
-            id="matchPause"
-            aria-label="Приостановить матч"
-            title="Приостановить матч"
-          >
-            Ⅱ
           </button>
         </div>
         <div class="crowd-tools" aria-label="Зрители на трибунах">
@@ -73,7 +83,9 @@
             <button id="overview" aria-pressed="true">
               <i data-icon="orbit"></i> Общий вид</button
             ><button id="bird" aria-pressed="false">
-              <i data-icon="layers"></i> Сверху
+              <i data-icon="layers"></i> Сверху</button
+            ><button id="field" aria-pressed="false">
+              <i data-icon="pitch"></i>У поля
             </button>
           </div>
           <div class="zoom">
@@ -85,23 +97,25 @@
       </section>
       <aside>
         <div class="side-title">
-          <span class="overline">БИЛЕТНЫЙ СЕРВИС</span>
+          <button id="all" hidden aria-label="Все сектора" title="Все сектора">
+            <i data-icon="back"></i>
+          </button>
           <h2>Выбор места</h2>
         </div>
         <form id="find">
-          <label for="search">Поиск места</label>
           <div class="search">
             <i data-icon="search"></i
             ><input
               id="search"
-              placeholder="Например, 01-03-12"
+              aria-label="Поиск по коду места"
+              placeholder="Код места, например 01-03-12"
               autocomplete="off"
             /><button aria-label="Найти место">
               <i data-icon="enter"></i>
             </button>
           </div>
         </form>
-        <div class="pair">
+        <div class="pair" id="filters">
           <label
             >Трибуна<select id="stand">
               <option value="">Все трибуны</option>
@@ -128,14 +142,11 @@
         <div id="message" role="status" aria-live="polite"></div>
         <footer>
           <i data-icon="info"></i
-          ><span
-            >Демонстрационное бронирование. Расположение кресел
-            приблизительное.</span
-          >
+          ><span>Демо-режим · Бронирование без оплаты</span>
         </footer>
       </aside>
     </main>
-    <dialog id="dialog">
+    <dialog id="dialog" aria-labelledby="modalTitle">
       <div class="dialog-head">
         <h2 id="modalTitle"></h2>
         <button id="close" class="round" aria-label="Закрыть">×</button>
