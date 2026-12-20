@@ -77,6 +77,10 @@ function renderScore(time: number, score: readonly number[]) {
     pad(Math.floor(time / 60)) + ":" + pad(time % 60);
 }
 const paths: Record<string, string> = {
+  chair:
+    "M5 11V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v6 M6 14h12v-2a2 2 0 0 1 4 0v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 4 0v2 M6 18v3m12-3v3",
+  more: "M4 12h.01M12 12h.01M20 12h.01",
+  chevron: "M6 9l6 6 6-6",
   back: "M20 12H4m7-7-7 7 7 7",
   pitch: "M2 5h20v14H2z M12 5v14 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
   ticket: "M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4z M15 7v2m0 2v2m0 2v2",
@@ -115,7 +119,7 @@ function say(text: string) {
 }
 function stateMode(next: Mode, s?: Seat) {
   mode = next;
-  document.querySelector("aside")!.classList.toggle("preview", next === "seat");
+
   el("returnSector").hidden = next !== "seat";
   if (next === "seat" && s)
     el("returnSector").querySelector("span")!.textContent =
@@ -125,10 +129,8 @@ function stateMode(next: Mode, s?: Seat) {
       s.row +
       "  ·  Место " +
       s.number;
-  el("view").hidden = !active || next === "seat";
   el("scene").dataset.mode = next;
   viewer?.rig.goto(next, s);
-  viewer?.colors(next === "sector" ? section : null, chosen, booked);
   const label =
     next === "board"
       ? "Вернуться с табло"
@@ -145,31 +147,129 @@ function stateMode(next: Mode, s?: Seat) {
         : next === "seat" && s
           ? "Перетащите, чтобы осмотреться"
           : next === "sector"
-            ? "Выберите кресло на трибуне или в списке ряда"
+            ? "Нажмите на кресло или выберите место по номеру"
             : "Вращайте стадион и нажмите на сектор";
+  render();
 }
-function render() {
+const panel = el("bookingPanel");
+const toggles = {
+  filters: "all",
+  find: "openSearch",
+  placeList: "seat",
+  seatTools: "more",
+} as const;
+type Drawer = keyof typeof toggles;
+let drawer: Drawer | null = null;
+function syncPanel() {
+  const open = !panel.hidden;
+  const booking = el("booking");
+  booking.setAttribute("aria-expanded", String(open));
+  booking.querySelector("span")!.textContent = open
+    ? "Свернуть"
+    : chosen.size
+      ? "Выбрано · " + chosen.size
+      : "Выбрать место";
+  const visible = drawer ?? (section ? null : "filters");
+  for (const id of Object.keys(toggles) as Drawer[]) {
+    el(id).hidden = visible !== id;
+    el(toggles[id]).setAttribute("aria-expanded", String(visible === id));
+  }
+  el("summary").setAttribute("aria-expanded", String(visible === "seatTools"));
+  el("rowPicker").hidden =
+    !section || visible === "filters" || visible === "find";
+  el("available").hidden =
+    !!active || visible === "find" || visible === "placeList";
+  if (section && visible !== "filters")
+    el("available").textContent =
+      "Свободно в секторе · " + number.format(freeCounts.get(section)!);
+}
+function showPanel(open: boolean) {
+  drawer = null;
+  panel.hidden = !open;
+  panel.scrollTop = 0;
+  syncPanel();
+}
+function toggleDrawer(id: Drawer) {
+  drawer = drawer === id ? null : id;
+  if (drawer === "filters") {
+    stand.value = section ? sections[section - 1].stand : "";
+    renderSectors();
+  }
+  say("");
+  syncPanel();
+  if (drawer === "find") {
+    search.focus();
+    search.select();
+  }
+}
+el("booking").onclick = () => showPanel(panel.hidden);
+for (const id of Object.keys(toggles) as Drawer[])
+  el(toggles[id]).onclick = () => toggleDrawer(id);
+el("summary").onclick = () => toggleDrawer("seatTools");
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || dialog.open || panel.hidden) return;
+  if (drawer) {
+    const button = el(toggles[drawer]);
+    toggleDrawer(drawer);
+    button.focus();
+  } else {
+    showPanel(false);
+    el("booking").focus();
+  }
+});
+function countFreeSeats() {
+  return new Map(
+    sections.map(({ number }) => [
+      number,
+      bySection
+        .get(number)!
+        .reduce((count, s) => count + Number(status(s) === "free"), 0),
+    ]),
+  );
+}
+let freeCounts = countFreeSeats();
+function renderSectors() {
   const filtered = sections.filter(
     (s) => !stand.value || s.stand === stand.value,
   );
-  const freeIn = (n: number) =>
-    bySection
-      .get(n)!
-      .reduce((count, s) => count + Number(status(s) === "free"), 0);
   sector.replaceChildren(
-    new Option("Все сектора", ""),
+    new Option("Выберите сектор", ""),
     ...filtered.map(
       (s) =>
         new Option(
-          pad(s.number) + " · " + freeIn(s.number) + " своб.",
+          pad(s.number) + " · " + freeCounts.get(s.number) + " своб.",
           String(s.number),
         ),
     ),
   );
-  sector.value = section ? String(section) : "";
+  sector.value =
+    section && filtered.some((s) => s.number === section)
+      ? String(section)
+      : "";
+  el("available").textContent =
+    "Свободно · " +
+    number.format(
+      filtered.reduce((sum, s) => sum + freeCounts.get(s.number)!, 0),
+    );
+}
+const plural = new Intl.PluralRules("ru");
+function countLabel(n: number) {
+  const form = plural.select(n);
+  return (
+    n + " " + (form === "one" ? "место" : form === "few" ? "места" : "мест")
+  );
+}
+function render() {
+  renderSectors();
   const group = sectorSeats();
-  el("rowPicker").hidden = el("filters").hidden = el("all").hidden = !section;
-
+  el("standName").textContent = section
+    ? sections[section - 1].stand + " трибуна"
+    : "";
+  el("all").querySelector("span")!.textContent = section
+    ? "Сектор " + pad(section)
+    : "Выбор места";
+  el<HTMLButtonElement>("all").disabled = !section;
+  el("seatNumber").textContent = active ? String(active.number) : "—";
   if (section) {
     const rows = [...new Set(group.map((s) => s.row))];
     row.replaceChildren(...rows.map((r) => new Option(String(r), String(r))));
@@ -196,71 +296,36 @@ function render() {
       })
       .join("");
   }
-  const free = group.filter(
-    (s) => (!stand.value || stand.value === s.stand) && status(s) === "free",
-  ).length;
-  el("available").textContent =
-    number.format(free) + " свободных мест" + (section ? " в секторе" : "");
   el("details").innerHTML = active
     ? '<div class="overline">' +
-      active.stand.toUpperCase() +
-      " ТРИБУНА · " +
-      statusWords[status(active)].toUpperCase() +
-      "</div><h3>Сектор " +
-      pad(active.sector) +
-      " · Ряд " +
-      active.row +
-      " · Место " +
-      active.number +
-      '</h3><div class="metrics"><div><small>До центра</small><b>' +
+      statusWords[status(active)] +
+      '</div><div class="metrics"><div><small>До центра</small><b>' +
       Math.round(active.distance) +
       " м</b></div><div><small>Высота глаз</small><b>" +
       (active.y + SEATED_EYE_HEIGHT).toFixed(1) +
-      " м</b></div><div><small>Демо-цена</small><b>" +
+      " м</b></div><div><small>Цена</small><b>" +
       money(active.price) +
       "</b></div></div>"
     : "";
-  if (!section) {
-    el("details").innerHTML = '<div class="label">Сектора по трибунам</div>';
-    for (const name of new Set(filtered.map((s) => s.stand))) {
-      const items = filtered.filter((s) => s.stand === name);
-      const block = document.createElement("section");
-      block.className = "stand";
-      const angle = { Западная: 0, Северная: 90, Восточная: 180, Южная: 270 }[
-        name
-      ];
-      block.innerHTML = `<h3><svg aria-hidden="true" viewBox="0 0 36 36"><g transform="rotate(${angle} 18 18)"><rect x="4" y="6" width="28" height="24" rx="11" fill="none" stroke="#52555d" stroke-width="4"/><path d="M10 7Q12 6 15 6H21Q24 6 26 7" fill="none" stroke="#ffcb32" stroke-width="4"/></g></svg>${name}<small>${number.format(items.reduce((sum, s) => sum + freeIn(s.number), 0))} своб.</small></h3><div class="sectors"></div>`;
-      for (const item of items) {
-        const button = document.createElement("button");
-        button.textContent = pad(item.number);
-        button.title =
-          "Сектор " +
-          button.textContent +
-          " · " +
-          freeIn(item.number) +
-          " свободно";
-        button.setAttribute("aria-label", button.title);
-        button.onclick = () => {
-          stand.value = name;
-          selectSection(item.number);
-          const panel = document.querySelector("aside")!;
-          panel.scrollTop = 0;
-          if (matchMedia("(max-width:800px)").matches)
-            panel.scrollIntoView({ block: "start" });
-        };
-        block.lastElementChild!.append(button);
-      }
-      el("details").append(block);
-    }
-  }
+  el("more").hidden = !active && !chosen.size;
+  if (el("more").hidden && drawer === "seatTools") drawer = null;
   el("view").hidden = !active || mode === "seat";
   el("compareCrowds").hidden = !active;
   el<HTMLButtonElement>("compareCrowds").disabled = !viewer;
   el<HTMLButtonElement>("view").disabled = !viewer;
-  if (chosen.size) {
-    const places = Array.from(chosen, (id) => byId.get(id)!);
-    el("cart").innerHTML =
-      "<h3>Выбрано · " +
+  const places = Array.from(chosen, (id) => byId.get(id)!);
+  const book = el<HTMLButtonElement>("book");
+  book.hidden = !places.length;
+  book.disabled = busy;
+  book.textContent = busy
+    ? "Сохраняем…"
+    : "Забронировать · " + money(places.reduce((a, s) => a + s.price, 0));
+  el("summary").hidden = !places.length;
+  el("summary").textContent = countLabel(places.length);
+  el("add").hidden =
+    !active || status(active) !== "free" || chosen.has(active.id);
+  el("cart").innerHTML = places.length
+    ? "<h3>Выбрано · " +
       places.length +
       "</h3>" +
       places
@@ -279,16 +344,11 @@ function render() {
             '">×</button></div>',
         )
         .join("") +
-      '<div class="cart-buttons">' +
-      (chosen.size > 1
+      (places.length > 1
         ? '<button class="wide" id="compare">Сравнить виды</button>'
-        : "") +
-      '<button class="wide cta" id="book" ' +
-      (busy ? "disabled" : "") +
-      ">Забронировать · " +
-      money(places.reduce((a, s) => a + s.price, 0)) +
-      "</button></div>";
-  } else el("cart").replaceChildren();
+        : "")
+    : "";
+  syncPanel();
   el("orderCount").textContent = String(history.length);
   el("history").setAttribute("aria-label", "Мои брони · " + history.length);
   viewer?.colors(mode === "sector" ? section : null, chosen, booked);
@@ -305,7 +365,7 @@ function inspect(s: Seat, add: boolean) {
       ? ""
       : statusWords[status(s)] + ". Можно посмотреть вид с этого места.",
   );
-  render();
+  showPanel(true);
   stateMode("seat", s);
   if (matchMedia("(max-width:800px)").matches)
     el("scene").scrollIntoView({ block: "center", behavior: "smooth" });
@@ -313,33 +373,27 @@ function inspect(s: Seat, add: boolean) {
 function selectSection(value: number | null) {
   section = value;
   selectedRow = 1;
+  stand.value = value ? sections[value - 1].stand : "";
+  showPanel(!!value);
   active = undefined;
   say("");
-  render();
   if (value) {
     const middle = bySection.get(value)!.filter((s) => s.row === 9);
     stateMode("sector", middle[Math.floor(middle.length / 2)]);
   } else stateMode("overview");
 }
-stand.onchange = () =>
-  selectSection(
-    stand.value ? sections.find((s) => s.stand === stand.value)!.number : null,
-  );
-el("all").onclick = () => {
-  stand.value = "";
-  selectSection(null);
-};
+stand.onchange = renderSectors;
 el("returnSector").onclick = () => {
   if (active) stateMode("sector", active);
 };
 sector.onchange = () => {
-  if (!sector.value) stand.value = "";
-  selectSection(Number(sector.value) || null);
+  if (sector.value) selectSection(Number(sector.value));
 };
 row.onchange = () => {
   selectedRow = Number(row.value);
+  showPanel(true);
+  say("");
   active = undefined;
-  render();
   const places = sectorSeats().filter((s) => s.row === selectedRow);
   stateMode("sector", places[Math.floor(places.length / 2)]);
 };
@@ -361,23 +415,27 @@ el("chairs").onclick = (e) => {
 el("view").onclick = () => {
   if (active) inspect(active, false);
 };
-el("overview").onclick = () => {
-  stand.value = "";
-  selectSection(null);
-};
+el("overview").onclick = () => selectSection(null);
+let restorePanel = false;
 let previousMode: Mode = "overview";
 let previousSeat: Seat | undefined;
 el("board").onclick = () => {
   if (mode === "board") {
+    showPanel(restorePanel);
     stateMode(previousMode, previousSeat);
   } else {
+    restorePanel = !panel.hidden;
+    showPanel(false);
     previousMode = mode;
     previousSeat = viewer?.rig.seat ?? active;
     stateMode("board");
   }
 };
-el("field").onclick = () => stateMode("field");
-el("bird").onclick = () => stateMode("bird");
+for (const id of ["field", "bird"] as const)
+  el(id).onclick = () => {
+    showPanel(false);
+    stateMode(id);
+  };
 el("plus").onclick = () => viewer?.rig.zoom(0.83);
 el("minus").onclick = () => viewer?.rig.zoom(1.2);
 for (const id of ["day", "night"])
@@ -467,6 +525,7 @@ const channel =
 async function refresh() {
   history = await orders();
   booked = new Set(history.flatMap((b) => b.seats));
+  freeCounts = countFreeSeats();
   for (const id of booked) chosen.delete(id);
   renderCrowd();
   render();
@@ -515,6 +574,7 @@ el("modalBody").onclick = async (e) => {
     try {
       await cancel(b.dataset.cancel);
       await refresh();
+      say("");
       channel?.postMessage("changed");
       showHistory();
     } catch {
@@ -522,7 +582,14 @@ el("modalBody").onclick = async (e) => {
     }
   }
 };
-el("cart").onclick = async (e) => {
+el("add").onclick = () => {
+  if (active && status(active) === "free") {
+    chosen.add(active.id);
+    showPanel(true);
+    render();
+  }
+};
+el("cart").onclick = (e) => {
   const b = (e.target as HTMLElement).closest("button");
   if (!b) return;
   if (b.dataset.remove) {
@@ -538,11 +605,14 @@ el("cart").onclick = async (e) => {
     compare();
     return;
   }
-  if (b.id !== "book" || busy) return;
+};
+el("book").onclick = async () => {
+  if (!chosen.size || busy) return;
   busy = true;
   render();
   try {
     const saved = await reserve([...chosen]);
+    showPanel(true);
     await refresh();
     channel?.postMessage("changed");
     say("Бронь № " + saved.id.slice(0, 8) + " сохранена в этом браузере.");
@@ -565,18 +635,15 @@ async function loadViewer() {
     viewer = mount(
       el("scene"),
       (s) => inspect(s, true),
-      (n) => {
-        stand.value = sections[n - 1].stand;
-        selectSection(n);
-      },
+      selectSection,
       renderScore,
     );
     viewer.playMatch(playing);
     renderCrowd();
     el("loading").remove();
     viewer.lighting(evening);
-    render();
     if (mode !== "overview") stateMode(mode, active ?? sectorSeats()[0]);
+    else render();
   } catch (error) {
     console.error(error);
     el("loading").textContent =

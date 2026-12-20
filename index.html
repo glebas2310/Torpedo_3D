@@ -35,6 +35,10 @@
         </button>
       </div>
       <div class="header-end">
+        <button id="booking" aria-expanded="false" aria-controls="bookingPanel">
+          <i data-icon="chair"></i><span>Выбрать место</span
+          ><i data-icon="chevron"></i>
+        </button>
         <button id="history" aria-label="Мои брони">
           <i data-icon="ticket"></i><span>Мои брони</span
           ><em id="orderCount">0</em></button
@@ -95,54 +99,102 @@
         </div>
         <div id="sceneCaption">Вращайте стадион и нажмите на сектор</div>
       </section>
-      <aside>
-        <div class="side-title">
-          <button id="all" hidden aria-label="Все сектора" title="Все сектора">
-            <i data-icon="back"></i>
+      <aside id="bookingPanel" aria-label="Выбор места" hidden>
+        <div class="seat-head">
+          <div class="seat-place">
+            <div class="overline" id="standName"></div>
+            <h2>
+              <button
+                id="all"
+                aria-expanded="false"
+                aria-controls="filters"
+                title="Сменить сектор"
+              >
+                <span>Выбор места</span><i data-icon="chevron"></i>
+              </button>
+            </h2>
+          </div>
+          <button
+            id="openSearch"
+            class="round"
+            aria-label="Поиск по коду"
+            title="Поиск по коду"
+            aria-controls="find"
+            aria-expanded="false"
+          >
+            <i data-icon="search"></i>
           </button>
-          <h2>Выбор места</h2>
+          <button
+            id="more"
+            class="round"
+            aria-label="Сведения и выбранные места"
+            title="Сведения и выбранные места"
+            aria-controls="seatTools"
+            aria-expanded="false"
+          >
+            <i data-icon="more"></i>
+          </button>
         </div>
-        <form id="find">
+        <form id="find" hidden>
           <div class="search">
             <i data-icon="search"></i
             ><input
               id="search"
               aria-label="Поиск по коду места"
-              placeholder="Код места, например 01-03-12"
+              placeholder="Код места · 01-03-12"
               autocomplete="off"
             /><button aria-label="Найти место">
               <i data-icon="enter"></i>
             </button>
           </div>
         </form>
-        <div class="pair" id="filters">
+        <div class="pair" id="filters" hidden>
           <label
             >Трибуна<select id="stand">
               <option value="">Все трибуны</option>
             </select></label
           ><label>Сектор<select id="sector"></select></label>
         </div>
-        <div id="rowPicker" hidden>
-          <label>Ряд<select id="row"></select></label>
+        <div class="pair" id="rowPicker" hidden>
+          <label
+            >Ряд<select id="row"></select
+            ><i data-icon="chevron"></i
+          ></label>
+          <button id="seat" aria-expanded="false" aria-controls="placeList">
+            Место<b id="seatNumber">—</b><i data-icon="chevron"></i>
+          </button>
+        </div>
+        <div id="placeList" hidden>
           <div id="chairs" aria-label="Кресла выбранного ряда"></div>
           <div class="legend">
             <span>Свободно</span><span>Занято</span><span>Выбрано</span
             ><span>Недоступно</span>
           </div>
         </div>
-        <p class="availability" id="available"></p>
-        <div id="details"></div>
-        <button class="wide" id="view" hidden>
-          <i data-icon="eye"></i> Вид с места
-        </button>
-        <button class="wide" id="compareCrowds" hidden>
-          Сравнить заполнение
-        </button>
-        <div id="cart"></div>
+        <p id="available"></p>
+        <div id="seatTools" hidden>
+          <div id="details"></div>
+          <button class="wide" id="compareCrowds" hidden>
+            Сравнить заполнение
+          </button>
+          <div id="cart"></div>
+        </div>
         <div id="message" role="status" aria-live="polite"></div>
+        <button class="wide" id="add" hidden>Добавить место</button>
+        <div class="booking-actions">
+          <button class="wide" id="view" hidden>
+            <i data-icon="eye"></i> Вид с места
+          </button>
+          <button class="wide cta" id="book" hidden>Забронировать</button>
+        </div>
         <footer>
-          <i data-icon="info"></i
-          ><span>Демо-режим · Бронирование без оплаты</span>
+          <button
+            id="summary"
+            aria-controls="seatTools"
+            aria-expanded="false"
+            hidden
+          ></button>
+          Демо-режим без оплаты
         </footer>
       </aside>
     </main>
