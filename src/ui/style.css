@@ -257,6 +257,22 @@ canvas {
 #scene canvas:active {
   cursor: grabbing;
 }
+#scene.over-sector canvas {
+  cursor: pointer;
+}
+.sector-label {
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 5px));
+  background: #a1e0ff;
+  color: #091d2a;
+  box-shadow: 0 2px 8px #0005;
+  padding: 4px 9px;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 4px;
+  white-space: nowrap;
+}
 #loading {
   position: absolute;
   top: 45%;

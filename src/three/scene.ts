@@ -5,11 +5,13 @@ import { createCrowd, type CrowdMode } from "./crowd";
 import { buildMatch } from "./matchScene";
 import { buildVenue } from "./venue";
 import { CameraRig, aim, eye } from "./camera";
+import { sectorPicker } from "./sectors";
 import { bySection, type Seat } from "../domain/seats";
 
 export function mount(
   host: HTMLElement,
   onPick: (s: Seat) => void,
+  onSection: (number: number) => void,
   onMatch: (time: number, score: readonly number[]) => void,
 ) {
   const renderer = new T.WebGLRenderer({
@@ -99,10 +101,6 @@ export function mount(
     scene.add(mesh);
     return { places, mesh, anchor: mesh.boundingSphere!.center };
   });
-  const chairs = chairBatches.map((batch) => batch.mesh);
-  const placesByMesh = new Map<T.Object3D, Seat[]>(
-    chairBatches.map(({ mesh, places }) => [mesh, places]),
-  );
   function chairLod(camera: T.Camera) {
     for (const { mesh, anchor } of chairBatches)
       mesh.geometry =
@@ -116,6 +114,27 @@ export function mount(
     }
   }
   const rig = new CameraRig(canvas, invalidate);
+  const picker = sectorPicker(host, scene);
+  const ray = new T.Raycaster();
+  const pointer = new T.Vector2();
+  let hover = false;
+  let hoverDirty = false;
+  const canHighlight = () =>
+    rig.controls.enabled && (rig.mode === "overview" || rig.mode === "bird");
+  function setPointer(e: PointerEvent) {
+    const r = canvas.getBoundingClientRect();
+    pointer.set(
+      (2 * (e.clientX - r.left)) / r.width - 1,
+      1 - (2 * (e.clientY - r.top)) / r.height,
+    );
+  }
+  function clearHover() {
+    if (!hover) return;
+    hover = false;
+    hoverDirty = true;
+    invalidate();
+  }
+  rig.controls.addEventListener("change", clearHover);
   let seated = false,
     dusk = false;
   function atmosphere() {
@@ -150,6 +169,15 @@ export function mount(
       }
     }
     rig.trackBall(match.game.ball, dt, playing);
+    if (hover && !canHighlight()) clearHover();
+    if (hoverDirty) {
+      hoverDirty = false;
+      if (hover) {
+        rig.camera.updateMatrixWorld();
+        ray.setFromCamera(pointer, rig.camera);
+      }
+      picker.highlight(hover ? picker.hit(ray) : -1, rig.camera);
+    }
     renderer.render(scene, rig.camera);
     if (measure && elapsed > 0 && document.visibilityState === "visible") {
       frameTimes.push(elapsed * 1000);
@@ -228,10 +256,22 @@ export function mount(
     invalidate();
   }
   colors(null, new Set(), new Set());
-  const ray = new T.Raycaster();
   let down: { x: number; y: number } | null = null;
+  canvas.addEventListener("pointermove", (e) => {
+    if (down && Math.hypot(down.x - e.clientX, down.y - e.clientY) > 4)
+      down = null;
+    if (e.buttons || e.pointerType === "touch" || !canHighlight()) return;
+    setPointer(e);
+    hover = hoverDirty = true;
+    invalidate();
+  });
+  canvas.addEventListener("pointerleave", clearHover);
   canvas.addEventListener("pointerdown", (e) => {
-    down = e.isPrimary ? { x: e.clientX, y: e.clientY } : null;
+    clearHover();
+    down =
+      e.isPrimary && e.button === 0 && rig.controls.enabled
+        ? { x: e.clientX, y: e.clientY }
+        : null;
   });
   canvas.addEventListener("pointercancel", () => {
     down = null;
@@ -239,25 +279,23 @@ export function mount(
   canvas.addEventListener("pointerup", (e) => {
     if (
       !down ||
-      rig.groundView ||
+      !rig.controls.enabled ||
       Math.hypot(down.x - e.clientX, down.y - e.clientY) > 4
     ) {
       down = null;
       return;
     }
     down = null;
-    const r = canvas.getBoundingClientRect();
-    ray.setFromCamera(
-      new T.Vector2(
-        (2 * (e.clientX - r.left)) / r.width - 1,
-        1 - (2 * (e.clientY - r.top)) / r.height,
-      ),
-      rig.camera,
-    );
-    const hit = ray.intersectObjects(chairs, false)[0];
-    if (hit?.instanceId !== undefined) {
-      const s = placesByMesh.get(hit.object)![hit.instanceId];
-      if (pickSection === null || s.sector === pickSection) onPick(s);
+    setPointer(e);
+    rig.camera.updateMatrixWorld();
+    ray.setFromCamera(pointer, rig.camera);
+    if (canHighlight()) {
+      const block = picker.hit(ray);
+      if (block >= 0) onSection(block + 1);
+    } else if (pickSection !== null) {
+      const { mesh, places } = chairBatches[pickSection - 1];
+      const hit = ray.intersectObject(mesh, false)[0];
+      if (hit?.instanceId !== undefined) onPick(places[hit.instanceId]);
     }
   });
   function lighting(evening: boolean) {

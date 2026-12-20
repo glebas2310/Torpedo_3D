@@ -146,7 +146,7 @@ function stateMode(next: Mode, s?: Seat) {
           ? "Перетащите, чтобы осмотреться"
           : next === "sector"
             ? "Выберите кресло на трибуне или в списке ряда"
-            : "Вращайте модель и выбирайте кресла";
+            : "Вращайте стадион и нажмите на сектор";
 }
 function render() {
   const filtered = sections.filter(
@@ -562,7 +562,15 @@ void refresh().catch(() =>
 async function loadViewer() {
   try {
     const { mount } = await import("../three/scene");
-    viewer = mount(el("scene"), (s) => inspect(s, true), renderScore);
+    viewer = mount(
+      el("scene"),
+      (s) => inspect(s, true),
+      (n) => {
+        stand.value = sections[n - 1].stand;
+        selectSection(n);
+      },
+      renderScore,
+    );
     viewer.playMatch(playing);
     renderCrowd();
     el("loading").remove();
